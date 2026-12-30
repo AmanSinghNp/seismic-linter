@@ -1,18 +1,21 @@
 #!/bin/bash
 set -e
 
-# Construct optional arguments based on Action inputs (ENV vars)
-EXTRA_ARGS=""
+# Turn the action inputs (environment variables) into options. Arrays keep the shell
+# from expanding wildcards in them.
+extra_args=()
 
 if [ "$INPUT_FAIL_ON_ERROR" = "false" ]; then
-    EXTRA_ARGS="$EXTRA_ARGS --no-fail-on-error"
+    extra_args+=(--no-fail-on-error)
 fi
 if [ -n "$INPUT_IGNORE" ]; then
-    EXTRA_ARGS="$EXTRA_ARGS --ignore $INPUT_IGNORE"
+    read -ra rules <<< "$INPUT_IGNORE"
+    extra_args+=(--ignore "${rules[@]}")
 fi
 if [ -n "$INPUT_FAIL_ON" ]; then
-    EXTRA_ARGS="$EXTRA_ARGS --fail-on $INPUT_FAIL_ON"
+    read -ra rules <<< "$INPUT_FAIL_ON"
+    extra_args+=(--fail-on "${rules[@]}")
 fi
 
-# Pass all arguments from action.yml args + our extra args
-exec seismic-linter "$@" $EXTRA_ARGS
+# The arguments from action.yml come first, so the path is not read as a rule ID
+exec seismic-linter "$@" "${extra_args[@]}"

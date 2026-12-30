@@ -77,7 +77,7 @@ ignore = ["T002"]             # Completely silence T002 rules
 - `include` replaces the default of scanning the whole project. Entries can be directories, files or globs.
 - `exclude` and `ignore` are added to the defaults. `exclude` defaults to `.git`, `__pycache__`, `.venv`, `venv`, `.env`, `build` and `dist`, matched against path segments below the scanned directory.
 - `fail-on` replaces the default list `["T001", "T003"]`. Error-severity findings (for example T003 and syntax errors) always fail the run.
-- Keys may also be written with underscores (`fail_on`). The CLI flags `--ignore` and `--fail-on` override the config values.
+- Keys may also be written with underscores (`fail_on`). The CLI flags `--ignore` and `--fail-on` override the config values. Give them rule IDs separated by commas, as in `seismic-linter --ignore=T001,T002 src`.
 
 ### Inline Suppression
 
@@ -140,4 +140,4 @@ We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for deta
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).

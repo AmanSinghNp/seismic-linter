@@ -17,10 +17,13 @@ from . import __version__
 from .caching import ContentCache
 from .runner import process_file_wrapper
 from .config import load_config, find_pyproject_toml, _normalize_list_values
-from .rules import Violation
+from .rules import RULES, Violation
 from .notebook_handler import parse_notebook
 
 SUPPORTED_EXTENSIONS = {".py", ".ipynb"}
+
+# ProcessPoolExecutor refuses more workers than this on Windows
+MAX_WORKERS = 61
 
 
 def is_excluded(
@@ -124,7 +127,30 @@ def collect_files(base_path: Path, config: Dict[str, Any]) -> List[Path]:
     return sorted(list(files_to_scan))
 
 
+def _rule_ids(parser: argparse.ArgumentParser, option: str, values: List[str]):
+    """Split "T001,T002" style values and reject anything that is not a rule ID.
+
+    The options take one or more values, so in "--ignore T001 src" argparse hands
+    over "src" as well. Without this check the path would be dropped silently and
+    the current directory scanned instead.
+    """
+    rule_ids = _normalize_list_values([part for v in values for part in v.split(",")])
+    for rule_id in rule_ids:
+        if rule_id not in RULES:
+            parser.error(
+                f"argument {option}: '{rule_id}' is not a rule ID "
+                f"(choose from {', '.join(RULES)}). If it is a path, "
+                f"write {option}=T001,T002 or put paths before {option}."
+            )
+    return rule_ids
+
+
 def main():
+    # Pipes on Windows often use a legacy code page that cannot encode the icons
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
     parser = argparse.ArgumentParser(
         prog="seismic-linter",
         description="Detect temporal causality violations in seismic ML code",
@@ -186,9 +212,9 @@ def main():
 
     # Override config with CLI args (normalize to match rule IDs)
     if args.ignore:
-        config["ignore"] = _normalize_list_values(args.ignore)
+        config["ignore"] = _rule_ids(parser, "--ignore", args.ignore)
     if args.fail_on:
-        config["fail_on"] = _normalize_list_values(args.fail_on)
+        config["fail_on"] = _rule_ids(parser, "--fail-on", args.fail_on)
 
     violations_by_file: Dict[str, List[Violation]] = {}
 
@@ -207,8 +233,15 @@ def main():
     files_to_analyze = sorted(all_files)
 
     if not files_to_analyze:
-        print("\n=== Seismic Linter Scan ===\n")
-        print("No Python or Jupyter files to analyze.")
+        message = "No Python or Jupyter files to analyze."
+        if args.output == "text":
+            print("\n=== Seismic Linter Scan ===\n")
+            print(message)
+        else:
+            # Keep stdout machine-readable
+            print(message, file=sys.stderr)
+            if args.output == "json":
+                print_json([])
         sys.exit(0)
 
     # Initialize Cache
@@ -254,7 +287,7 @@ def main():
     # Phase 2: Workers
     if worker_args:
         cpu_count = multiprocessing.cpu_count()
-        workers = min(cpu_count, len(worker_args))
+        workers = min(cpu_count, len(worker_args), MAX_WORKERS)
 
         with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as executor:
             # map expects a single iterable of arguments
@@ -360,6 +393,18 @@ def print_json(violations: List[Violation]):
     print(json.dumps(output, indent=2))
 
 
+def _escape_github(value: str, is_property: bool = False) -> str:
+    """Escape text for a workflow command, as the GitHub Actions toolkit does.
+
+    File names and source text come from the scanned code. Unescaped, a line break
+    in one could start a workflow command of its own.
+    """
+    value = value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    if is_property:
+        value = value.replace(":", "%3A").replace(",", "%2C")
+    return value
+
+
 def print_github(violations: List[Violation], fatal_rules: Set[str]):
     # Format: ::severity file={name},line={line}::{message}
     # Severity levels: debug, notice, warning, error
@@ -382,7 +427,10 @@ def print_github(violations: List[Violation], fatal_rules: Set[str]):
         except ValueError:
             pass
 
-        print(f"::{severity} file={display_path},line={v.lineno}::{message}")
+        location = f"file={_escape_github(display_path, is_property=True)}"
+        if v.lineno > 0:  # 0 means the whole file could not be analyzed
+            location += f",line={v.lineno}"
+        print(f"::{severity} {location}::{_escape_github(message)}")
 
 
 if __name__ == "__main__":

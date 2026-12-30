@@ -7,7 +7,7 @@ branding:
 
 inputs:
   path:
-    description: 'Path directly or file to scan'
+    description: 'File or directory to scan'
     required: false
     default: '.'
   output_format:
@@ -38,6 +38,3 @@ runs:
     - ${{ inputs.path }}
     - '--output'
     - ${{ inputs.output_format }}
-
-# We can also add --fail-on flags if needed via extra args, 
-# but for now this covers basic usage.
