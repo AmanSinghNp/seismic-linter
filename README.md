@@ -125,9 +125,18 @@ repos:
 
 The hook receives the staged `.py` and `.ipynb` files from pre-commit and fails the commit on the same findings as the CLI, using the `fail-on` rules from your `pyproject.toml`. The hook is defined in `.pre-commit-hooks.yaml`. That file was added after the `v0.2.0` tag, so pin `rev` to a release tagged later than that, or to `main`.
 
+## Works with
+
+| Tool | What it does |
+| :-- | :-- |
+| [fast-trigger](https://github.com/AmanSinghNp/fast-trigger) | Finds possible arrivals in recordings |
+| [Breccia](https://github.com/AmanSinghNp/breccia) | Turns recordings or arrivals into located earthquakes. Uses fast-trigger |
+| [Basalt](https://github.com/AmanSinghNp/Basalt) | Removes noise from dense array recordings |
+| [torch-friction](https://github.com/AmanSinghNp/torch-friction) | Fault friction laws you can train through in PyTorch |
+
 ## Contributing
 
-We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for details on setting up the developments environment and running tests.
+We welcome contributions! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for details on setting up the development environment and running tests.
 
 ## License
 
