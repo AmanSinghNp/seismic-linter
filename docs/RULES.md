@@ -30,10 +30,10 @@ Statistics over a slice with an explicit stop (e.g. `df[:split].mean()`, `np.max
 ```python
 # Violation
 scaler.fit(df) 
-X_train, X_test = train_test_split(df)
+X_train, X_test = train_test_split(df, shuffle=False)
 
 # Fix
-X_train, X_test = train_test_split(df)
+X_train, X_test = train_test_split(df, shuffle=False)
 scaler.fit(X_train)
 ```
 

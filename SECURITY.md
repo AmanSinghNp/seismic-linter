@@ -2,8 +2,7 @@
 
 ## Supported Versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security fixes go into the latest release.
 
 | Version | Supported          |
 | ------- | ------------------ |
@@ -13,5 +12,6 @@ currently being supported with security updates.
 
 ## Reporting a Vulnerability
 
-Please report vulnerabilities by emailing **security@seismic-linter.org**.
-We will acknowledge receipt of your vulnerability report within 48 hours and strive to send you regular updates about our progress.
+Please do not open a public issue. Report it privately at
+https://github.com/AmanSinghNp/seismic-linter/security/advisories/new and include
+the version, what an attacker could do, and steps to reproduce it.

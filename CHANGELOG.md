@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- `--output github` escapes file names and messages. A file name with a line break could write its own GitHub Actions workflow command.
+
+### Changed
+- `--ignore` and `--fail-on` reject values that are not rule IDs, and accept commas. Before, `seismic-linter --ignore T001 src` read `src` as a rule and scanned the current directory instead.
+- Ruff is no longer installed with the package. It was only used for development.
+
 ### Fixed
+- `--output json` prints `[]` when there is nothing to analyze, instead of text.
+- The linter runs on projects it cannot write to, on Windows consoles that cannot show its icons, on machines with more than 61 cores under Windows, and on systems where MD5 is restricted.
+- `.seismic_cache` no longer shows up in `git status`.
 - **Encoding**: Python files saved with a UTF-8 byte order mark are no longer reported as E001 syntax errors.
 - **T001**: Statistics over a slice with an explicit stop (`x[:split]`, `cft[i, on:off]`) and error metrics over a difference of two arrays (`(pred - target) ** 2`) are no longer reported. Slices without a stop, such as `x[:]` or the tail `x[split:]`, differences over time, such as returns (`x - x.shift(1)`), and plain squared series still are.
 - **Exclude Patterns**: Default excludes (e.g. `build`, `venv`) match only path segments below the scanned directory, so a project stored under such a directory is no longer skipped silently.

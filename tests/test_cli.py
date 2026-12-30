@@ -148,7 +148,7 @@ def test_cli_fail_on_argument(tmp_path, monkeypatch, capsys):
     py_file.write_text("df.future.mean()", encoding="utf-8")
 
     rc, out, err = run_cli_in_process(
-        ["--fail-on", "T001", str(py_file)], tmp_path, monkeypatch, capsys
+        [str(py_file), "--fail-on", "T001"], tmp_path, monkeypatch, capsys
     )
 
     assert rc == 1

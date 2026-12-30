@@ -1,5 +1,6 @@
 #!/bin/bash
 # Quick setup script for development environment
+set -e
 
 echo "🚀 Setting up seismic-linter development environment..."
 

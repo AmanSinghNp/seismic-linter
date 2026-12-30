@@ -15,8 +15,13 @@ CACHE_DIR_NAME = ".seismic_cache"
 ANALYSIS_MODULES = ("analyzer.py", "notebook_handler.py", "rules.py")
 
 
+def _md5(data: bytes) -> "hashlib._Hash":
+    # Only tells contents apart. The flag keeps it working on FIPS systems.
+    return hashlib.md5(data, usedforsecurity=False)
+
+
 def _analysis_digest() -> str:
-    digest = hashlib.md5(LINTER_VERSION.encode("utf-8"))
+    digest = _md5(LINTER_VERSION.encode("utf-8"))
     package_dir = Path(__file__).resolve().parent
     for name in ANALYSIS_MODULES:
         try:
@@ -32,7 +37,16 @@ ANALYSIS_DIGEST = _analysis_digest()
 class ContentCache:
     def __init__(self, root_path: Path):
         self.cache_dir = root_path / CACHE_DIR_NAME
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        # Without a writable project the linter still works, it is just not cached
+        self.enabled = True
+        try:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            ignore_file = self.cache_dir / ".gitignore"
+            if not ignore_file.exists():
+                ignore_file.write_text("*\n", encoding="utf-8")
+        except OSError as e:
+            self.enabled = False
+            print(f"Warning: Running without a cache: {e}", file=sys.stderr)
 
     def _get_cache_path(self, filepath: Path) -> Path:
         """
@@ -40,12 +54,12 @@ class ContentCache:
         Cache key is absolute path; not portable across machines/directories.
         """
         # We hash the absolute path to avoid collisions
-        path_hash = hashlib.md5(str(filepath.resolve()).encode("utf-8")).hexdigest()
+        path_hash = _md5(str(filepath.resolve()).encode("utf-8")).hexdigest()
         return self.cache_dir / f"{path_hash}.json"
 
     @staticmethod
     def compute_hash(content: str) -> str:
-        return hashlib.md5(content.encode("utf-8")).hexdigest()
+        return _md5(content.encode("utf-8")).hexdigest()
 
     def get(self, filepath: Path, content_hash: str) -> Optional[List[Violation]]:
         """
@@ -54,6 +68,9 @@ class ContentCache:
         with changed Violation structure are treated as miss; new optional Violation
         fields should be read with .get().
         """
+        if not self.enabled:
+            return None
+
         cache_path = self._get_cache_path(filepath)
         if not cache_path.exists():
             return None
@@ -102,6 +119,9 @@ class ContentCache:
         """
         Save violations to cache.
         """
+        if not self.enabled:
+            return
+
         cache_path = self._get_cache_path(filepath)
         data = {
             "file_path": str(filepath),
