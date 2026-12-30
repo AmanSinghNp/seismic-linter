@@ -12,7 +12,12 @@ CACHE_DIR_NAME = ".seismic_cache"
 # Modules whose code decides the findings. Their digest is stored with each entry,
 # so an entry from another analyzer or rule set is a miss even when the file is
 # unchanged. The version alone does not change during development.
-ANALYSIS_MODULES = ("analyzer.py", "notebook_handler.py", "rules.py")
+ANALYSIS_MODULES = (
+    "analyzer.py",
+    "global_stats.py",
+    "notebook_handler.py",
+    "rules.py",
+)
 
 
 def _md5(data: bytes) -> "hashlib._Hash":

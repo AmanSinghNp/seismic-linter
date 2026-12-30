@@ -8,6 +8,7 @@ import io
 import re
 from typing import List, Dict, Optional, Tuple, Set
 from pathlib import Path
+from .global_stats import find_global_statistics
 from .rules import Violation, RULES
 from .notebook_handler import parse_notebook, NotebookMapper, map_violations
 from .caching import ContentCache
@@ -35,63 +36,6 @@ def _has_unsafe_word(name_lower: str) -> bool:
         for prefix in DATA_PREFIXES
         for marker in UNSAFE_SUBSTRING_NAMES
     )
-
-
-# T001: wrappers that keep the values of their operand, so the check looks past them
-ELEMENTWISE_FUNCS = {"abs", "absolute", "fabs", "sqrt", "square", "pow", "power"}
-
-# T001: calls that move values along time, so a difference using one is temporal
-TEMPORAL_FUNCS = {"shift", "diff", "pct_change"}
-
-
-def _call_operand(call: ast.Call) -> Optional[ast.AST]:
-    """
-    The value a call works on: the receiver of a method called on an
-    expression, as in (a - b).pow(2), otherwise the first argument, as in
-    np.abs(a - b). A method called on a bare name, as in x.abs(), uses the name.
-    """
-    func = call.func
-    if isinstance(func, ast.Attribute) and not isinstance(func.value, ast.Name):
-        return func.value
-    if call.args:
-        return call.args[0]
-    if isinstance(func, ast.Attribute):
-        return func.value
-    return None
-
-
-def _has_stop_slice(index: ast.AST) -> bool:
-    """
-    True if a subscript has a slice with a stop, as in x[:split] or cft[trace, on:off].
-    A start-only tail such as x[split:] runs to the end of the series, so it does
-    not count. Neither do a bare x[:] or a step-only x[::2].
-    """
-    parts = index.elts if isinstance(index, ast.Tuple) else [index]
-    return any(isinstance(part, ast.Slice) and part.upper is not None for part in parts)
-
-
-def _time_slice(expr: ast.AST) -> Optional[ast.Slice]:
-    """
-    The slice that picks rows of a series, looking through attribute and column
-    selections, as in df[1:].close. A tuple index such as cft[i, on:off] has none.
-    """
-    while isinstance(expr, (ast.Attribute, ast.Subscript)):
-        if isinstance(expr, ast.Subscript) and isinstance(expr.slice, ast.Slice):
-            return expr.slice
-        expr = expr.value
-    return None
-
-
-def _is_window(expr: ast.AST) -> bool:
-    """
-    True if an expression is an explicit window, as in df[:split], or a column or
-    attribute of one, as in df[:split].close or df[:split]["close"].
-    """
-    while isinstance(expr, (ast.Attribute, ast.Subscript)):
-        if isinstance(expr, ast.Subscript) and _has_stop_slice(expr.slice):
-            return True
-        expr = expr.value
-    return False
 
 
 def extract_suppressions(source: str) -> Dict[int, Set[str]]:
@@ -136,6 +80,28 @@ class TemporalAnalyzer(ast.NodeVisitor):
         self.violations: List[Violation] = []
         self.imported_names: Dict[str, str] = {}  # alias -> original_name
 
+    def visit_Module(self, node: ast.Module) -> None:
+        """Report statistics applied back to their own series (T001)."""
+        rule = RULES["T001"]
+        for stat in find_global_statistics(node):
+            series = min(stat.data)
+            self.violations.append(
+                Violation(
+                    rule_id=rule.id,
+                    message=(
+                        f"Global {stat.name}() of '{series}' is applied back to it, "
+                        "so early samples depend on later ones. Use a rolling window "
+                        "or statistics of the training split."
+                    ),
+                    filename=self.filename,
+                    lineno=stat.node.lineno,
+                    col_offset=stat.node.col_offset,
+                    severity=rule.severity,
+                    context=f"{stat.name}() covers the whole series",
+                )
+            )
+        self.generic_visit(node)
+
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         """Track imports to identify relevant functions."""
         if node.module == "sklearn.model_selection":
@@ -149,10 +115,6 @@ class TemporalAnalyzer(ast.NodeVisitor):
         """Inspect function calls for leakage patterns."""
         func_name = self._get_func_name(node.func)
 
-        # Detect global statistical operations (T001)
-        if func_name in ["mean", "std", "var", "min", "max", "normalize"]:
-            self._check_global_statistics(node, func_name)
-
         # Detect sklearn operations (T003)
         is_tracked_tts = (
             func_name in self.imported_names
@@ -163,9 +125,9 @@ class TemporalAnalyzer(ast.NodeVisitor):
         if is_tracked_tts or is_direct_tts:
             self._check_train_test_split(node)
 
-        # Detect T002: .fit() on potentially leaky data
-        if func_name == "fit":
-            self._check_fit_leakage(node)
+        # Detect T002: fitting on potentially leaky data
+        if func_name in ("fit", "fit_transform"):
+            self._check_fit_leakage(node, func_name)
 
         self.generic_visit(node)
 
@@ -176,98 +138,6 @@ class TemporalAnalyzer(ast.NodeVisitor):
         elif isinstance(node, ast.Attribute):
             return node.attr
         return ""
-
-    def _check_global_statistics(self, node: ast.Call, func_name: str) -> None:
-        """Check if statistics are computed globally without temporal awareness."""
-        # Check if this is method call on DataFrame/Series (heuristic)
-        if isinstance(node.func, ast.Attribute):
-            parent_is_safe = self._has_safe_parent(node)
-
-            if not parent_is_safe and not self._is_windowed_or_residual(node):
-                rule = RULES["T001"]
-                self.violations.append(
-                    Violation(
-                        rule_id=rule.id,
-                        message=(
-                            f"Global {func_name}() may cause temporal leakage. "
-                            f"Consider using rolling window or ensure causality."
-                        ),
-                        filename=self.filename,
-                        lineno=node.lineno,
-                        col_offset=node.col_offset,
-                        severity=rule.severity,
-                        context=(
-                            f"Computing {func_name} "
-                            "without detected temporal boundaries"
-                        ),
-                    )
-                )
-
-    def _is_windowed_or_residual(self, node: ast.Call) -> bool:
-        """
-        True if a statistic covers an explicit window, as in df[:split].mean(),
-        or the difference of two arrays, as in np.mean((pred - target) ** 2).
-        Neither normalizes over the whole series, so neither is reported.
-        """
-        operand = _call_operand(node)
-        if operand is None:
-            return False
-        operand = self._unwrap_elementwise(operand)
-        if _is_window(operand):
-            return True
-        if isinstance(operand, ast.BinOp) and isinstance(operand.op, ast.Sub):
-            # A shift by a constant (x - 1) is not a comparison of two arrays, and
-            # a difference over time (x - x.shift(1), returns) is not an error metric
-            if isinstance(operand.left, ast.Constant) or isinstance(
-                operand.right, ast.Constant
-            ):
-                return False
-            return not self._moves_over_time(operand.left, operand.right)
-        return False
-
-    def _moves_over_time(self, left: ast.AST, right: ast.AST) -> bool:
-        """
-        True if a difference moves along time, as in x - x.shift(1), or compares
-        two slices at different offsets, as in x[1:] - x[:-1]. The mean of the lag
-        telescopes to its last value, which is the pattern T001 reports.
-        """
-        if self._is_temporal(left) or self._is_temporal(right):
-            return True
-        left_slice = _time_slice(left)
-        right_slice = _time_slice(right)
-        return (
-            left_slice is not None
-            and right_slice is not None
-            and ast.dump(left_slice) != ast.dump(right_slice)
-        )
-
-    def _is_temporal(self, expr: ast.AST) -> bool:
-        """True if an expression moves values along time, as in x.shift(1)."""
-        return any(
-            isinstance(node, ast.Call)
-            and self._get_func_name(node.func) in TEMPORAL_FUNCS
-            for node in ast.walk(expr)
-        )
-
-    def _unwrap_elementwise(self, expr: ast.AST) -> ast.AST:
-        """Strip element-wise wrappers such as (a - b) ** 2 or np.abs(a - b)."""
-        while True:
-            if (
-                isinstance(expr, ast.BinOp)
-                and isinstance(expr.op, ast.Pow)
-                and isinstance(expr.right, ast.Constant)
-            ):
-                expr = expr.left
-                continue
-            if (
-                isinstance(expr, ast.Call)
-                and self._get_func_name(expr.func) in ELEMENTWISE_FUNCS
-            ):
-                operand = _call_operand(expr)
-                if operand is not None:
-                    expr = operand
-                    continue
-            return expr
 
     def _check_train_test_split(self, node: ast.Call) -> None:
         """Check if train_test_split respects temporal ordering (T003)."""
@@ -284,22 +154,9 @@ class TemporalAnalyzer(ast.NodeVisitor):
         is_shuffle_false = False
 
         if shuffle_arg:
-            # Check literal False
-            # For Python 3.8+ ast.Constant handles True/False/None.
-            # ast.NameConstant is deprecated in 3.8 and removed in 3.14.
+            # The value of a variable is unknown here, so only a literal False counts
             if isinstance(shuffle_arg, ast.Constant) and shuffle_arg.value is False:
                 is_shuffle_false = True
-            # Check if variable name hints at False (e.g. SHUFFLE_OFF)?
-            # No, keep strict: must be False.
-            # But what if they pass a variable?
-            # User Issue 1.5: "shuffle=SHOULD_SHUFFLE ...
-            # ... are not understood"
-            # Recommendation: "Document that only literal shuffle=False
-            # is recognized"
-            # We implemented a strict check. If it's a variable,
-            # we can't know its value, so we warn.
-            # This is "safe" behavior (false positive preferred
-            # over false negative for leakage).
 
         if not is_shuffle_false:
             rule = RULES["T003"]
@@ -315,9 +172,9 @@ class TemporalAnalyzer(ast.NodeVisitor):
                 )
             )
 
-    def _check_fit_leakage(self, node: ast.Call) -> None:
+    def _check_fit_leakage(self, node: ast.Call, func_name: str) -> None:
         """
-        T002: fit() on what looks like raw data instead of training split.
+        T002: fitting on what looks like raw data instead of the training split.
         Heuristic: If arg[0] is 'df', 'data', 'X', it might be leaky.
         If it is 'X_train', 'train_df', etc., it's likely safe.
         """
@@ -330,10 +187,6 @@ class TemporalAnalyzer(ast.NodeVisitor):
             arg_name = arg0.id
         elif isinstance(arg0, ast.Attribute):
             arg_name = arg0.attr
-
-        # New Heuristic (Narrowed Scope):
-        # Only flag if name matches "known unsafe" patterns explicitly.
-        # Safe by default.
 
         if not arg_name:
             return
@@ -356,7 +209,7 @@ class TemporalAnalyzer(ast.NodeVisitor):
                 Violation(
                     rule_id=rule.id,
                     message=(
-                        "Model fit() called on potential non-training data "
+                        f"{func_name}() called on potential non-training data "
                         f"'{arg_name}'. Ensure only training split is used."
                     ),
                     filename=self.filename,
@@ -366,49 +219,6 @@ class TemporalAnalyzer(ast.NodeVisitor):
                     context=f"Fitting model on {arg_name}",
                 )
             )
-
-    def _has_safe_parent(self, node: ast.Call) -> bool:
-        """Check if call is preceded by a 'safe' operation like groupby or rolling."""
-        if not isinstance(node.func, ast.Attribute):
-            return False
-
-        current = node.func.value
-
-        # Neutral ops: return similar object, don't destroy order
-        neutral_ops = {"reset_index", "copy", "dropna", "fillna", "assign", "pipe"}
-        max_iter = 100  # Guard against pathological AST depth
-        iter_count = 0
-
-        while iter_count < max_iter:
-            iter_count += 1
-            if isinstance(current, ast.Call):
-                func_name = self._get_func_name(current.func)
-
-                if func_name in ["groupby", "rolling", "expanding", "resample"]:
-                    return True
-
-                if func_name in neutral_ops:
-                    # Continue traversal
-                    # Need to look deeper.
-                    # Call structure: method().neutral()
-                    # current=Call(neutral). func.value=Call(preceding)
-                    if isinstance(current.func, ast.Attribute):
-                        current = current.func.value
-                        continue
-                    else:
-                        return False
-
-                return False
-
-            elif isinstance(current, ast.Subscript):
-                current = current.value
-            elif isinstance(current, ast.Attribute):
-                # e.g. df.groupby().col.mean() -> attribute access 'col'
-                current = current.value
-            else:
-                return False
-
-        return False  # Max depth exceeded (pathological AST)
 
 
 def analyze_path(

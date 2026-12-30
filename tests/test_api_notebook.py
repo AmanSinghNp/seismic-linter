@@ -14,7 +14,7 @@ def test_analyze_file_notebook(tmp_path):
    "source": [
     "import pandas as pd\n",
     "df = pd.DataFrame({'a': [1]})\n",
-    "df['b'] = df['a'].mean()"
+    "df['b'] = df['a'] - df['a'].mean()"
    ]
   }
  ],
