@@ -32,19 +32,25 @@ def is_excluded(
     name = path.name
 
     # Check relative path if base_path is provided
-    rel_path_str = None
+    rel_path = None
     if base_path:
         try:
-            rel_path_str = str(path.relative_to(base_path)).replace("\\", "/")
+            rel_path = path.relative_to(base_path)
         except ValueError:
             pass
+    rel_path_str = str(rel_path).replace("\\", "/") if rel_path is not None else None
 
+    # Match directory names against path segments. When the scanned base is known,
+    # only segments below it count; otherwise a project under e.g. /srv/build/
+    # would be excluded wholesale by the "build" default.
     # Use resolved parts to match against directory names in patterns
     # e.g. path="project/.git/config" parts=("project", ".git", "config")
     # if ".git" is in patterns, we should match.
     # Note: patterns might be globs too.
-
-    path_parts = set(part for part in path.parts)
+    if rel_path is not None:
+        path_parts = set(rel_path.parts)
+    else:
+        path_parts = set(path.parts)
 
     for pattern in exclude_patterns:
         # 1. Exact Name/Basename Match (e.g. pattern=".git" matches name=".git")
@@ -191,9 +197,10 @@ def main():
     all_files: Set[Path] = set()
     for p in paths_to_scan:
         if p.is_file():
-            if p.suffix in SUPPORTED_EXTENSIONS and not is_excluded(
-                p, excludes, p.parent
-            ):
+            # Explicit paths (e.g. from pre-commit) still honour excludes, matched
+            # below the project root when the file is inside it.
+            base = project_root if project_root in p.parents else p.parent
+            if p.suffix in SUPPORTED_EXTENSIONS and not is_excluded(p, excludes, base):
                 all_files.add(p)
         else:
             all_files.update(collect_files(p, config))
@@ -220,7 +227,8 @@ def main():
 
         try:
             if f.suffix == ".py":
-                with open(f, "r", encoding="utf-8") as file_obj:
+                # Same encoding as analyze_path, so the cache hash matches
+                with open(f, "r", encoding="utf-8-sig") as file_obj:
                     source = file_obj.read()
             elif f.suffix == ".ipynb":
                 # Parsing is needed to get canonical source for hash

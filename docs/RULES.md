@@ -4,7 +4,7 @@
 
 ### T001: Global Statistics
 **Severity**: Warning
-**Description**: Detects use of global statistical operations (mean, std, min, max, normalize) on DataFrames without preceding grouping or rolling windows.
+**Description**: Detects use of global statistical operations (mean, std, var, min, max, normalize) on DataFrames without preceding grouping or rolling windows.
 **Reasoning**: Global statistics leak future information into the past if the data is a time series.
 **Example**:
 ```python
@@ -19,6 +19,8 @@ df['val_norm'] = (df['val'] - df['val'].mean()) # seismic-linter: ignore T001
 ```
 
 **Limitations**: Currently, only `groupby`, `rolling`, `expanding`, and `resample` are recognized as "safe" predecessors. Other temporal transformations (e.g. `ewm`, custom wrappers) may trigger false positives and should be suppressed if correct.
+
+Statistics over a slice with an explicit stop (e.g. `df[:split].mean()`, `np.max(cft[i, on:off])`) and error metrics over a difference of two arrays (e.g. `np.mean((pred - target) ** 2)`) are not reported, because they do not normalize over the whole series. Slices without a stop are still reported, including the tail `df[split:]` that runs to the end of the series, as are constant shifts such as `np.mean(x - 1)`. A difference of two raw series, such as `np.mean(df.close - df.open)`, is also not reported, so check those by hand. A difference that moves along time, such as a return `df.close - df.close.shift(1)` or a lagged difference `x[1:] - x[:-1]`, is reported.
 
 ### T002: Premature Fitting
 **Severity**: Info

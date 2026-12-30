@@ -15,13 +15,15 @@ print(__version__)
 
 All file reads use UTF-8 encoding; files in other encodings may cause analysis errors (E000).
 
+Notebooks are converted to Python before analysis. IPython line magics (`%matplotlib inline`) and shell escapes (`!pip install ...`) are commented out so the rest of the cell still parses, including backslash-continued lines. A timing magic keeps its statement, so `%time x = expr` is analyzed as `x = expr`. Cells whose first line is a cell magic whose body is not Python (`%%bash`, `%%html`, `%%writefile`, ...) are skipped. Cell magics that run Python (`%%time`, `%%timeit`, `%%capture`, `%%prun`) keep their body.
+
 ### `analyze_file`
 
 ```python
 def analyze_file(filepath: Path, cache_root: Optional[Path] = None) -> List[Violation]
 ```
 
-Analyzes a single file (Python script or Jupyter Notebook) for temporal causality violations. Returns a list of `Violation` objects. Results are cached under `cache_root`; if omitted, the cache root is inferred from the project (e.g. directory containing `pyproject.toml`) or the file's parent.
+Analyzes a single file (Python script or Jupyter Notebook) for temporal causality violations. Returns a list of `Violation` objects. Results are cached under `cache_root`; if omitted, the cache root is inferred from the project (e.g. directory containing `pyproject.toml`) or the file's parent. Cached results from another linter version or from different analyzer code are not reused.
 
 > **Note**: The cache is keyed by the absolute path of the file. Moving the repository or running from a different path will invalidate the cache.
 
