@@ -86,7 +86,7 @@ def test_cli_reports_when_no_supported_files(tmp_path, monkeypatch, capsys):
 
 def test_cli_second_run_uses_cache(tmp_path, monkeypatch, capsys):
     py_file = tmp_path / "leaky.py"
-    py_file.write_text("df.mean()\n", encoding="utf-8")
+    py_file.write_text("df - df.mean()\n", encoding="utf-8")
     args = ["--output", "json", "--no-fail-on-error", str(py_file)]
 
     rc1, out1, _ = _run(args, tmp_path, monkeypatch, capsys)

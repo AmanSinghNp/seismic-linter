@@ -24,7 +24,7 @@ def test_notebook_with_line_magics_has_no_syntax_error(tmp_path):
         tmp_path,
         [
             ["%matplotlib inline\n", "!pip install numpy\n", "import pandas as pd"],
-            ["df = pd.DataFrame({'a': [1, 2]})\n", "print(df['a'].mean())"],
+            ["df = pd.DataFrame({'a': [1, 2]})\n", "print(df['a'] - df['a'].mean())"],
         ],
     )
 
@@ -54,11 +54,11 @@ def test_cell_magic_cell_is_skipped(tmp_path):
     path = _write_notebook(
         tmp_path,
         [
-            ["%%bash\n", "ls -la\n", "df.mean()"],
+            ["%%bash\n", "ls -la\n", "df - df.mean()"],
             [
                 "import pandas as pd\n",
                 "df = pd.DataFrame({'a': [1]})\n",
-                "print(df['a'].mean())",
+                "print(df['a'] - df['a'].mean())",
             ],
         ],
     )
@@ -93,7 +93,7 @@ def test_percent_name_on_continuation_line_is_python(tmp_path):
         tmp_path,
         [
             ['name = "x"\n', 'msg = ("first %s"\n', "       %name)"],
-            ["df = 1\n", 'print(df["a"].mean())'],
+            ["df = 1\n", 'print(df["a"] - df["a"].mean())'],
         ],
     )
 
@@ -111,7 +111,7 @@ def test_backslash_continued_shell_escape_is_fully_commented(tmp_path):
         tmp_path,
         [
             ["!pip install \\\n", "    numpy \\\n", "    pandas\n", "x = 1"],
-            ["df = 1\n", 'y = df["close"].mean()'],
+            ["df = 1\n", 'y = df["close"] - df["close"].mean()'],
         ],
     )
 
@@ -130,11 +130,15 @@ def test_python_cell_magic_body_is_still_analyzed(tmp_path):
     path = _write_notebook(
         tmp_path,
         [
-            ["%%time\n", 'baseline = df["mag"].mean()\n', "print(baseline)"],
-            ["%%capture out\n", 'level = df["x"].std()'],
-            ["%%timeit -n 1\n", 'df["b"].mean()'],
+            [
+                "%%time\n",
+                'baseline = df["mag"] - df["mag"].mean()\n',
+                "print(baseline)",
+            ],
+            ["%%capture out\n", 'level = df["x"] - df["x"].std()'],
+            ["%%timeit -n 1\n", 'df["b"] - df["b"].mean()'],
             ["%%bash\n", "echo hi"],
-            ['y = df["close"].mean()'],
+            ['y = df["close"] - df["close"].mean()'],
         ],
     )
 
@@ -153,8 +157,8 @@ def test_non_python_cell_magics_are_skipped(tmp_path):
     path = _write_notebook(
         tmp_path,
         [
-            ["%%html\n", "<b>df['a'].mean()</b>"],
-            ["%%writefile out.py\n", "df['a'].mean()"],
+            ["%%html\n", "<b>df['a'] - df['a'].mean()</b>"],
+            ["%%writefile out.py\n", "df['a'] - df['a'].mean()"],
         ],
     )
 
@@ -172,8 +176,8 @@ def test_timing_line_magic_keeps_its_statement(tmp_path):
             [
                 "import pandas as pd\n",
                 'df = pd.DataFrame({"a": [1, 2]})\n',
-                '%time m = df["a"].mean()\n',
-                '%timeit -n 10 -r 3 s = df["a"].std()',
+                '%time m = df["a"] - df["a"].mean()\n',
+                '%timeit -n 10 -r 3 s = df["a"] - df["a"].std()',
             ],
         ],
     )
@@ -181,7 +185,7 @@ def test_timing_line_magic_keeps_its_statement(tmp_path):
     source, _ = parse_notebook(path)
     violations = analyze_file(path)
 
-    assert 'm = df["a"].mean()' in source
+    assert 'm = df["a"] - df["a"].mean()' in source
     assert "%time" not in source
     assert [(v.rule_id, v.lineno) for v in violations if v.rule_id == "T001"] == [
         ("T001", 3),
@@ -220,8 +224,8 @@ def test_timing_magic_options_do_not_hide_findings(tmp_path):
         tmp_path,
         [
             [
-                "%prun -s cumulative m = df['a'].mean()\n",
-                "%timeit -n10 -r3 s = df['a'].std()",
+                "%prun -s cumulative m = df['a'] - df['a'].mean()\n",
+                "%timeit -n10 -r3 s = df['a'] - df['a'].std()",
             ],
         ],
     )

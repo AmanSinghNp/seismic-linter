@@ -33,7 +33,8 @@ def test_cli_scans_project_located_under_build_directory(tmp_path, monkeypatch, 
     src = project / "src"
     src.mkdir(parents=True)
     (src / "leaky.py").write_text(
-        "import pandas as pd\ndf = pd.DataFrame({'x': [1]})\nprint(df['x'].mean())\n",
+        "import pandas as pd\ndf = pd.DataFrame({'x': [1]})\n"
+        "print(df['x'] - df['x'].mean())\n",
         encoding="utf-8",
     )
 
@@ -60,7 +61,7 @@ def test_explicit_file_in_excluded_directory_is_skipped(tmp_path, monkeypatch, c
         '[tool.seismic-linter]\nexclude = ["tests"]\n', encoding="utf-8"
     )
     leaky = project / "tests" / "test_leaky.py"
-    leaky.write_text("df.mean()\n", encoding="utf-8")
+    leaky.write_text("df - df.mean()\n", encoding="utf-8")
 
     monkeypatch.chdir(project)
     with patch.object(

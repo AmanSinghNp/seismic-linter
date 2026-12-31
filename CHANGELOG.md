@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--output github` escapes file names and messages. A file name with a line break could write its own GitHub Actions workflow command.
 
 ### Changed
+- **T001**: A statistic is reported only where it is applied back to the series it came from, directly or through variables, as in `x - x.mean()`. Before, every call named `mean`, `std`, `var`, `min`, `max` or `normalize` was reported unless it was windowed, including printed values, plot limits, losses and `DatetimeIndex.normalize()`. On the ObsPy source this takes T001 from 261 findings to 56.
+- **T001**: Also covers `median`, `quantile`, `percentile` and their NumPy variants, and training data scaled with statistics of all data.
+- **T002**: Also covers `fit_transform()`.
 - `--ignore` and `--fail-on` reject values that are not rule IDs, and accept commas. Before, `seismic-linter --ignore T001 src` read `src` as a rule and scanned the current directory instead.
 - Ruff is no longer installed with the package. It was only used for development.
 
@@ -19,7 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The linter runs on projects it cannot write to, on Windows consoles that cannot show its icons, on machines with more than 61 cores under Windows, and on systems where MD5 is restricted.
 - `.seismic_cache` no longer shows up in `git status`.
 - **Encoding**: Python files saved with a UTF-8 byte order mark are no longer reported as E001 syntax errors.
-- **T001**: Statistics over a slice with an explicit stop (`x[:split]`, `cft[i, on:off]`) and error metrics over a difference of two arrays (`(pred - target) ** 2`) are no longer reported. Slices without a stop, such as `x[:]` or the tail `x[split:]`, differences over time, such as returns (`x - x.shift(1)`), and plain squared series still are.
 - **Exclude Patterns**: Default excludes (e.g. `build`, `venv`) match only path segments below the scanned directory, so a project stored under such a directory is no longer skipped silently.
 - **Notebooks**: IPython line magics and shell escapes, including backslash-continued ones, no longer make the whole notebook fail with E001. A `%name` continuation line inside brackets is Python, not a magic. Cells with a non-Python cell magic (`%%bash`) are skipped, while `%%time`, `%%timeit`, `%%capture` and `%%prun` keep their Python body and `%time x = expr` keeps its statement. Timing magics also keep their statement after options written compactly or with string and path values, such as `%timeit -n10 -r3 f()` and `%prun -s cumulative f()`.
 - **T002**: Unsafe names are matched by word, so names such as `small` or `call_features` no longer trigger. Unsafe markers attached to a data name, such as `Xtest`, `ytest` or `dftest`, still trigger.

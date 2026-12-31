@@ -4,27 +4,43 @@
 
 ### T001: Global Statistics
 **Severity**: Warning
-**Description**: Detects use of global statistical operations (mean, std, var, min, max, normalize) on DataFrames without preceding grouping or rolling windows.
-**Reasoning**: Global statistics leak future information into the past if the data is a time series.
+**Description**: Reports a statistic (mean, std, var, min, max, median, quantile, percentile) of a whole series that is applied back to the same series: subtracted, divided, compared, written into a column or passed to calls such as `fillna` and `clip`.
+**Reasoning**: The statistic contains the future, so every early sample that it touches does too.
 **Example**:
 ```python
 # Violation
 df['val_norm'] = (df['val'] - df['val'].mean()) / df['val'].std()
 
-# Fix
+# Violation: the threshold for the first sample depends on the last one
+trigger = cft > cft.mean() + 3 * cft.std()
+
+# Violation: the training set is scaled with the mean of all data
+train = df[:split]
+train = train - df.mean()
+
+# Fix: a rolling window
 df['val_norm'] = (df['val'] - df['val'].rolling('1h').mean()) / df['val'].rolling('1h').std()
 
+# Fix: statistics of the training split
+test = (test - train.mean()) / train.std()
+
 # Suppression
-df['val_norm'] = (df['val'] - df['val'].mean()) # seismic-linter: ignore T001
+df['val_norm'] = df['val'] - df['val'].mean()  # seismic-linter: ignore T001
 ```
 
-**Limitations**: Currently, only `groupby`, `rolling`, `expanding`, and `resample` are recognized as "safe" predecessors. Other temporal transformations (e.g. `ewm`, custom wrappers) may trigger false positives and should be suppressed if correct.
+Statistics are followed through variables (`mu = x.mean()`, then `x - mu`) within one function.
 
-Statistics over a slice with an explicit stop (e.g. `df[:split].mean()`, `np.max(cft[i, on:off])`) and error metrics over a difference of two arrays (e.g. `np.mean((pred - target) ** 2)`) are not reported, because they do not normalize over the whole series. Slices without a stop are still reported, including the tail `df[split:]` that runs to the end of the series, as are constant shifts such as `np.mean(x - 1)`. A difference of two raw series, such as `np.mean(df.close - df.open)`, is also not reported, so check those by hand. A difference that moves along time, such as a return `df.close - df.close.shift(1)` or a lagged difference `x[1:] - x[:-1]`, is reported.
+**Not reported**:
+- Statistics that never reach the samples: `print(x.mean())`, `plt.xlim(x.min(), x.max())`, `loss = (pred - target).pow(2).mean()`.
+- Statistics of a part that stops before the end (`x[:i]`, `df[df.time < cutoff]`), and of `groupby`, `rolling`, `expanding`, `resample` and `ewm`.
+- Time stamps, such as a cut-off `df['time'].quantile(0.8)` or `t - t.min()`.
+- Variables whose name says they are a training set or a window, such as `X_train`, `train_df`, `window`, `segment` and `batch`.
+
+**Limitations**: Statistics that pass through another function or a dictionary are not followed. Removing the mean of a trace before a filter is reported as well. Suppress it if no forecast is made from that trace.
 
 ### T002: Premature Fitting
 **Severity**: Info
-**Description**: Warns about `fit()` operations called on likely non-training data (e.g., raw `df`, `data`, `X`).
+**Description**: Warns about `fit()` and `fit_transform()` called on likely non-training data (e.g., raw `df`, `data`, `X`).
 **Reasoning**: Fitting a scaler or model on the entire dataset before splitting leaks distributional information from the test set.
 **Example**:
 ```python

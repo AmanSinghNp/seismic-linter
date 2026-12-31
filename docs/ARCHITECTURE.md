@@ -21,6 +21,7 @@ graph TD
     
     subgraph "Worker Process"
         Runner[runner.py] --> Analyzer[AST Analyzer (analyzer.py)]
+        Analyzer --> Stats[Global statistics (global_stats.py)]
         Analyzer --> Rules[Rules Registry (rules.py)]
     end
     

@@ -9,7 +9,7 @@ def test_safe_parent_recursion_limit():
     # recursion limit handles AST. The linter has an explicit loop limit.
 
     # Heuristic chain
-    code = "df" + ".parent" * 150 + ".mean()"
+    code = "df - df" + ".parent" * 150 + ".mean()"
     analyzer = TemporalAnalyzer("test")
     tree = ast.parse(code)
     analyzer.visit(tree)
@@ -36,7 +36,7 @@ def test_t001_global_mean_trigger():
     code = """
 import pandas as pd
 df = pd.DataFrame({'mag': [1, 2, 3]})
-print(df['mag'].mean())
+print(df['mag'] - df['mag'].mean())
 """
     violations = analyze_code(code)
     assert len(violations) == 1

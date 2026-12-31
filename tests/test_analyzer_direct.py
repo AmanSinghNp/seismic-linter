@@ -17,7 +17,7 @@ def test_analyze_path_with_override(tmp_path):
     # File doesn't even need to exist if we provide source,
     # but the function signature might expect path for filename reporting
 
-    source = "df.mean()"  # Leaky
+    source = "df - df.mean()"  # Leaky
     violations, hash_val = analyze_path(f, source_override=source)
 
     assert len(violations) >= 1

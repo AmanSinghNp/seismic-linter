@@ -10,7 +10,7 @@ from seismic_linter import cli
 from seismic_linter.caching import ContentCache
 from seismic_linter.rules import Violation
 
-LEAKY = "df['x'] = df['v'].mean()\n"
+LEAKY = "df['x'] = df['v'] - df['v'].mean()\n"
 
 
 def run(monkeypatch, *args):

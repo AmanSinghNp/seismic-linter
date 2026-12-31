@@ -67,7 +67,7 @@ def test_cli_ignore_normalizes_whitespace(tmp_path, monkeypatch, capsys):
     py_file.write_text(
         "import pandas as pd\n"
         "df = pd.DataFrame({'x': [1,2,3]})\n"
-        "print(df['x'].mean())",
+        "print(df['x'] - df['x'].mean())",
         encoding="utf-8",
     )
 
@@ -104,7 +104,7 @@ def test_cli_stress_torture(tmp_path, monkeypatch, capsys):
 def test_cli_json_output(tmp_path, monkeypatch, capsys):
     """Test JSON output format."""
     py_file = tmp_path / "leaky.py"
-    py_file.write_text("df.future.mean()", encoding="utf-8")
+    py_file.write_text("df.future - df.future.mean()", encoding="utf-8")
 
     rc, out, err = run_cli_in_process(
         ["--output", "json", "--no-fail-on-error", str(py_file)],
@@ -124,7 +124,7 @@ def test_cli_json_output(tmp_path, monkeypatch, capsys):
 def test_cli_github_output(tmp_path, monkeypatch, capsys):
     """Test GitHub output format."""
     py_file = tmp_path / "leaky.py"
-    py_file.write_text("df.future.mean()", encoding="utf-8")
+    py_file.write_text("df.future - df.future.mean()", encoding="utf-8")
 
     rc, out, err = run_cli_in_process(
         ["--output", "github", "--no-fail-on-error", str(py_file)],
@@ -145,7 +145,7 @@ def test_cli_fail_on_argument(tmp_path, monkeypatch, capsys):
     py_file.write_text("print('x')", encoding="utf-8")  # Safe file
 
     # Create a violation T001
-    py_file.write_text("df.future.mean()", encoding="utf-8")
+    py_file.write_text("df.future - df.future.mean()", encoding="utf-8")
 
     rc, out, err = run_cli_in_process(
         [str(py_file), "--fail-on", "T001"], tmp_path, monkeypatch, capsys
@@ -197,7 +197,7 @@ def test_print_formatting_unit(capsys):
 
 def test_cli_scans_utf8_bom_file_without_syntax_error(tmp_path, monkeypatch, capsys):
     py_file = tmp_path / "bom.py"
-    py_file.write_bytes(b"\xef\xbb\xbfdf.mean()\n")
+    py_file.write_bytes(b"\xef\xbb\xbfdf - df.mean()\n")
 
     rc, out, err = run_cli_in_process(
         ["--output", "json", str(py_file)], tmp_path, monkeypatch, capsys

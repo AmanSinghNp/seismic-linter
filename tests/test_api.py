@@ -64,7 +64,7 @@ def test_analyze_file_with_cache(tmp_path):
     leaky_code = (
         "import pandas as pd\n"
         "df = pd.DataFrame({'x': [1,2,3]})\n"
-        "print(df['x'].mean())"
+        "print(df['x'] - df['x'].mean())"
     )
     py_file.write_text(leaky_code, encoding="utf-8")
     result3 = analyze_file(py_file, cache_root=tmp_path)
